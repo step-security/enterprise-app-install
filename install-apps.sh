@@ -65,19 +65,8 @@ SIGNATURE=$(echo -n "${HEADER_PAYLOAD}" | openssl dgst -sha256 -sign <(echo -n "
 JWT="${HEADER_PAYLOAD}.${SIGNATURE}"
 
 # --- Get Enterprise Installation ID ---
-RESPONSE=$(curl -s -w "\n%{http_code}" \
-  -H "Authorization: Bearer ${JWT}" \
-  -H "Accept: application/vnd.github+json" \
-  -H "X-GitHub-Api-Version: 2022-11-28" \
-  "${API_BASE}/app/installations")
-
-HTTP_CODE=$(echo "$RESPONSE" | tail -n1)
-BODY=$(echo "$RESPONSE" | sed '$d')
-
-if [ "$HTTP_CODE" != "200" ]; then
-  echo "Failed to get installations. HTTP ${HTTP_CODE}: ${BODY}" >&2
-  exit 1
-fi
+source "${SCRIPT_DIR}/list-installations.sh"
+BODY=$(list_installations "${API_BASE}/app/installations" "$JWT") || exit 1
 
 INSTALLATION_ID=$(echo "$BODY" | jq -r ".[] | select(.target_type == \"Enterprise\" and .account.slug == \"${ENTERPRISE_SLUG}\") | .id")
 
@@ -151,21 +140,8 @@ while IFS= read -r ORG; do
   echo "Processing organization: $ORG"
   echo "=========================================="
 
-  CHECK_RESPONSE=$(curl -s -w "\n%{http_code}" \
-    -H "Authorization: Bearer ${ACCESS_TOKEN}" \
-    -H "Accept: application/vnd.github+json" \
-    -H "X-GitHub-Api-Version: 2022-11-28" \
-    "${API_BASE}/enterprises/${ENTERPRISE_SLUG}/apps/organizations/${ORG}/installations")
-
-  CHECK_HTTP_CODE=$(echo "$CHECK_RESPONSE" | tail -n1)
-  CHECK_BODY=$(echo "$CHECK_RESPONSE" | sed '$d')
-
-  if [ "$CHECK_HTTP_CODE" != "200" ]; then
-    echo "WARNING: Failed to check installations for $ORG (HTTP $CHECK_HTTP_CODE): ${CHECK_BODY}"
-    if [ "$CHECK_HTTP_CODE" == "404" ]; then
-      echo "Organization '$ORG' not found in enterprise '${ENTERPRISE_SLUG}'. Check its name in organizations.txt"
-    fi
-    echo "Skipping $ORG"
+  if ! CHECK_BODY=$(list_installations "${API_BASE}/enterprises/${ENTERPRISE_SLUG}/apps/organizations/${ORG}/installations" "$ACCESS_TOKEN"); then
+    echo "Could not list installations. Skipping $ORG" >&2
     FAILED=$((FAILED + 1))
     continue
   fi
